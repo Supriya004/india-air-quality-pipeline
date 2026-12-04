@@ -10,6 +10,7 @@ Fill old weather: python pipeline.py --past-days 92 --history
 Needs: requests (pip install requests). sqlite3 comes with Python.
 Safe to re-run: INSERT OR REPLACE means the same city + hour is never stored twice.
 Log: everything is also written to pipeline.log.
+After loading, it runs clean.sql to rebuild the clean "hourly" table.
 """
 import argparse
 import logging
@@ -190,6 +191,12 @@ def main():
         except Exception as err:            # one bad city must not stop the rest
             log.error("%s FAILED, nothing written: %s", name, err)
             failed.append(name)
+
+    # TRANSFORM in SQL: rebuild the clean table from the raw tables
+    with open("clean.sql") as f:
+        conn.executescript(f.read())
+    n = conn.execute("SELECT COUNT(*) FROM hourly").fetchone()[0]
+    log.info("rebuilt hourly table: %d rows", n)
 
     print_counts(conn)
     conn.close()
