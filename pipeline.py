@@ -10,9 +10,11 @@ Fill old weather: python pipeline.py --past-days 92 --history
 Needs: requests (pip install requests). sqlite3 comes with Python.
 Safe to re-run: INSERT OR REPLACE means the same city + hour is never stored twice.
 Log: everything is also written to pipeline.log.
-After loading, it runs clean.sql to rebuild the clean "hourly" table.
+After loading, it runs clean.sql to rebuild the clean "hourly" table,
+and saves that table as hourly.csv (for Power BI).
 """
 import argparse
+import csv
 import logging
 import sqlite3
 import sys
@@ -144,6 +146,19 @@ def run_city(conn, city_id, name, lat, lon, past_days, history=False):
              name, len(air_rows), len(weather_rows))
 
 
+def export_csv(conn, table, path):
+    """Save a table as CSV, because Power BI can't read SQLite directly."""
+    cursor = conn.execute(f"SELECT * FROM {table} ORDER BY city_id, time")
+    try:
+        with open(path, "w", newline="", encoding="utf-8") as f:
+            writer = csv.writer(f)
+            writer.writerow(col[0] for col in cursor.description)  # header
+            writer.writerows(cursor)
+        log.info("saved %s", path)
+    except PermissionError:      # e.g. the file is open in Excel
+        log.error("could not write %s (is it open in another program?)", path)
+
+
 def print_counts(conn):
     """Rows per city now in the database (after this run)."""
     print("\ncity        air_rows  weather_rows  first_hour        last_hour")
@@ -197,6 +212,7 @@ def main():
         conn.executescript(f.read())
     n = conn.execute("SELECT COUNT(*) FROM hourly").fetchone()[0]
     log.info("rebuilt hourly table: %d rows", n)
+    export_csv(conn, "hourly", "hourly.csv")
 
     print_counts(conn)
     conn.close()
