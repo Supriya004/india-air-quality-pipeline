@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS raw_air_quality (
     pm2_5      REAL,
     pm10       REAL,
     us_aqi     INTEGER,
+    ozone      REAL,               -- added later: drives Mumbai's afternoon AQI
     fetched_at TEXT NOT NULL,      -- when my script downloaded this row
     PRIMARY KEY (city_id, time)
 );

@@ -35,7 +35,7 @@ CITIES = [  # name, latitude, longitude (same list as load_delhi.py)
     ("Pune", 18.5204, 73.8567),
     ("Ahmedabad", 23.0225, 72.5714),
 ]
-AIR_VARS = ["pm2_5", "pm10", "us_aqi"]
+AIR_VARS = ["pm2_5", "pm10", "us_aqi", "ozone"]  # ozone added: see DECISIONS.md
 WEATHER_VARS = ["temperature_2m", "relative_humidity_2m", "precipitation",
                 "wind_speed_10m"]
 
