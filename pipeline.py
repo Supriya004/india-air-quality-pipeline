@@ -3,6 +3,9 @@ Day 3: load all 8 cities into the database.
 
 Run:      python pipeline.py                  (last 3 days, the normal daily run)
 Backfill: python pipeline.py --past-days 92   (as far back as the API allows)
+Fill old weather: python pipeline.py --past-days 92 --history
+          (the normal weather API returns empty rows for hours older than
+           about 68 days, so --history gets weather from the archive API)
 
 Needs: requests (pip install requests). sqlite3 comes with Python.
 Safe to re-run: INSERT OR REPLACE means the same city + hour is never stored twice.
@@ -20,6 +23,7 @@ import requests
 DB_FILE = "air_quality.db"
 AIR_QUALITY_URL = "https://air-quality-api.open-meteo.com/v1/air-quality"
 WEATHER_URL = "https://api.open-meteo.com/v1/forecast"
+HISTORY_WEATHER_URL = "https://historical-forecast-api.open-meteo.com/v1/forecast"
 
 CITIES = [  # name, latitude, longitude (same list as load_delhi.py)
     ("Delhi", 28.6139, 77.2090),
@@ -53,9 +57,11 @@ def setup_logging():
         log.addHandler(handler)
 
 
-def fetch(url, latitude, longitude, variables, past_days):
+def fetch(url, latitude, longitude, variables, past_days, dates=None):
     """EXTRACT: call the API, retrying after 2 s and 4 s if it fails.
 
+    Normally asks for 'past_days'. If dates=(start, end) is given, asks for
+    that date range instead (used for the historical weather API).
     Returns the 'hourly' part of the answer (a dict of parallel lists).
     If all 3 attempts fail, the last error is raised to the caller.
     """
@@ -63,10 +69,13 @@ def fetch(url, latitude, longitude, variables, past_days):
         "latitude": latitude,
         "longitude": longitude,
         "hourly": ",".join(variables),
-        "past_days": past_days,
-        "forecast_days": 1,
         "timezone": "Asia/Kolkata",
     }
+    if dates:
+        params["start_date"], params["end_date"] = dates
+    else:
+        params["past_days"] = past_days
+        params["forecast_days"] = 1
     for attempt in range(1, len(RETRY_WAITS) + 2):     # attempts 1, 2, 3
         try:
             response = requests.get(url, params=params, timeout=30)
@@ -105,7 +114,7 @@ def load_rows(conn, table, variables, rows):
                      f"VALUES ({placeholders})", rows)
 
 
-def run_city(conn, city_id, name, lat, lon, past_days):
+def run_city(conn, city_id, name, lat, lon, past_days, history=False):
     """Fetch BOTH APIs first, then write both tables in ONE transaction.
     If anything fails, nothing is written for this city."""
     fetched_at = datetime.now(IST).strftime("%Y-%m-%dT%H:%M:%S")
@@ -113,7 +122,14 @@ def run_city(conn, city_id, name, lat, lon, past_days):
 
     air = fetch(AIR_QUALITY_URL, lat, lon, AIR_VARS, past_days)
     time.sleep(PAUSE_BETWEEN_CALLS)
-    weather = fetch(WEATHER_URL, lat, lon, WEATHER_VARS, past_days)
+    if history:     # same models as WEATHER_URL, but keeps old hours
+        today = datetime.now(IST).date()
+        dates = ((today - timedelta(days=past_days)).isoformat(),
+                 today.isoformat())
+        weather = fetch(HISTORY_WEATHER_URL, lat, lon, WEATHER_VARS,
+                        past_days, dates)
+    else:
+        weather = fetch(WEATHER_URL, lat, lon, WEATHER_VARS, past_days)
     time.sleep(PAUSE_BETWEEN_CALLS)
 
     air_rows = to_rows(city_id, air, AIR_VARS, fetched_at, last_hour)
@@ -146,12 +162,16 @@ def main():
     parser = argparse.ArgumentParser(description="Load 8 Indian cities.")
     parser.add_argument("--past-days", type=int, default=3,
                         help="how many past days to ask for (0-92)")
+    parser.add_argument("--history", action="store_true",
+                        help="get weather from the historical API "
+                             "(use once to fill old hours)")
     args = parser.parse_args()
     if not 0 <= args.past_days <= 92:
         parser.error("--past-days must be between 0 and 92")
 
     setup_logging()
-    log.info("run started, past_days=%d", args.past_days)
+    log.info("run started, past_days=%d, history=%s",
+             args.past_days, args.history)
 
     conn = sqlite3.connect(DB_FILE)
     with open("schema.sql") as f:
@@ -165,7 +185,8 @@ def main():
             "SELECT city_id, name, latitude, longitude FROM dim_city "
             "ORDER BY city_id").fetchall():
         try:
-            run_city(conn, city_id, name, lat, lon, args.past_days)
+            run_city(conn, city_id, name, lat, lon, args.past_days,
+                     args.history)
         except Exception as err:            # one bad city must not stop the rest
             log.error("%s FAILED, nothing written: %s", name, err)
             failed.append(name)
