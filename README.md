@@ -1,32 +1,67 @@
 # India Air Quality Pipeline
 
-A small data pipeline I'm building to collect hourly air quality and weather data for 8 Indian cities, store it in SQLite, clean it, and answer one question: **when and where is it unsafe to be outside?**
+I wanted to answer one simple question: **when and where is it actually unsafe to be outside in Indian cities?**
 
-Status: work in progress.
+So I built a small data pipeline. It pulls hourly air quality and weather data for 8 cities, saves it in a SQLite database, cleans it with SQL, and shows the results in a Power BI dashboard.
+
+Cities: Delhi, Mumbai, Bengaluru, Chennai, Kolkata, Hyderabad, Pune, Ahmedabad.
+
+![Dashboard](dashboard.png)
 
 ## How it works
 
 ```
-Open-Meteo API -> extract (Python) -> load (SQLite) -> clean (SQL) -> analyze + dashboard -> small API (later)
+Open-Meteo API -> pipeline.py -> SQLite (raw tables) -> clean.sql -> hourly table -> hourly.csv -> Power BI
 ```
 
-Cities: Delhi, Mumbai, Bengaluru, Chennai, Kolkata, Hyderabad, Pune, Ahmedabad.
+`pipeline.py` calls the air quality and weather APIs for each city and saves the data into two raw tables, exactly as it comes in. Then it runs `clean.sql`, which joins the two into one clean table called `hourly`, with extra columns like hour, month and an "unhealthy" flag. Finally it saves that table as `hourly.csv`, because Power BI can't read SQLite directly.
+
+You can run it as many times as you want. It never creates duplicate rows.
 
 ## About the data
 
-Air quality values come from a global atmospheric model (CAMS) through Open-Meteo. They are modelled estimates, not readings from ground sensors, and the resolution is coarse outside Europe. So they are good for city-level patterns, not street-level claims.
+The air quality numbers come from a global model (CAMS) through Open-Meteo. They are estimates, not readings from real sensors, and the model is not very detailed outside Europe. So I only talk about city-level patterns, not specific streets or areas.
+
+The period is 3 Sep to 4 Dec 2026, so it covers autumn and the start of winter, not a full year.
 
 Air quality and weather data by [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0).
 
-## What I've found so far
+## What I found
 
-This is a first look at about 8 days of Delhi data (Nov 25 – Dec 2), so treat it as a hint and not a result.
+**Where:** share of hours where the US AQI was above 150 ("Unhealthy" or worse)
 
-- PM2.5 has a clear daily cycle: on average it's lowest in the afternoon (around 15:00) and highest in the morning (08:00). An earlier 3-day sample said 22:00, which showed me how much small samples can mislead.
-- The `us_aqi` column from the API doesn't follow hourly `pm2_5` (the correlation was close to 0 in my sample), so I use `pm2_5` for hour-of-day analysis.
-- The air quality and weather APIs return slightly different grid points for the same city (about 3 km apart for Delhi), so I join them on city and timestamp, never on coordinates.
+| City | Unhealthy hours |
+|---|---|
+| Delhi | 78% |
+| Kolkata | 54% |
+| Mumbai | 53% |
+| Chennai | 8% |
+| Pune | 8% |
+| Ahmedabad | 7% |
+| Bengaluru | 2% |
+| Hyderabad | 2% |
 
-## Setup
+Delhi is bad most of the time. Bengaluru and Hyderabad are clean most of the time.
+
+**When:** this depends on which pollutant you look at, and it surprised me.
+
+- PM2.5 (tiny particles) is worst at night. In Delhi it averages 107 µg/m³ at 22:00-23:00 and drops to 55 at 14:00-15:00.
+- Ozone is the opposite. Sunlight creates it, so it peaks around midday (Delhi average 186 µg/m³ at 13:00).
+- Put together, the overall AQI is worst in the late afternoon and evening (16:00-19:00) in Delhi, Mumbai and Kolkata.
+
+**Mumbai's problem is mostly ozone, not particles.** If I had only looked at PM2.5, Mumbai would have looked almost clean.
+
+**Small samples lie.** With 3 days, 8 days and 92 days of data, I got three different answers for Delhi's worst PM2.5 hour.
+
+## Problems I ran into
+
+**Half the weather was missing.** The weather API returned empty values for everything before 27 Sep (583 hours, the same in every city). I only noticed because a query showed `None` for temperature. I fixed it by adding a `--history` option that gets old weather from Open-Meteo's historical API instead.
+
+**`us_aqi` didn't match PM2.5.** Hour by hour, they had almost no relation. It turns out the API calculates AQI from a 24-hour average of PM2.5, not the hourly value, so it moves very slowly. I confirmed this in the Open-Meteo docs.
+
+**Mumbai's AQI was stuck at exactly 300 for 34 hours.** This made no sense because its PM2.5 was low. I asked the API for each pollutant's AQI separately and found ozone was causing it. So I added ozone to the pipeline and reloaded everything.
+
+## Run it yourself
 
 I use Git Bash on Windows.
 
@@ -34,28 +69,38 @@ I use Git Bash on Windows.
 python -m venv venv
 source venv/Scripts/activate
 pip install -r requirements.txt
+
+python pipeline.py --past-days 92 --history   # first time: load 92 days
+python pipeline.py                            # after that: just the last 3 days
+python query.py "SELECT * FROM hourly LIMIT 5"
 ```
 
-pandas is pinned to 2.2.3 because Windows Application Control blocked the newest version on my laptop. The pipeline itself only needs `requests` and Python's built-in `sqlite3`.
+pandas is pinned to 2.2.3 because Windows blocked the newest version on my laptop. The pipeline itself only needs `requests` and Python's built-in `sqlite3`.
 
 ## Files
 
 ```
-explore_api.py          calls the two APIs once and shows what comes back
-look_at_data.py         quick look at the sample data (pandas)
-look_at_data_plain.py   the same quick look without pandas
-schema.sql              database tables
-load_delhi.py           creates the database and loads Delhi (first    version)
-pipeline.py             loads all 8 cities(python pipeline.py past-days 92)
-query.py                run any SQL against the database
-DECISIONS.md            why I made each choice
+pipeline.py                  downloads, loads and cleans everything
+schema.sql                   the raw database tables
+clean.sql                    builds the clean "hourly" table
+query.py                     run any SQL from the terminal
+air_quality_dashboard.pbix   Power BI dashboard (reads hourly.csv)
+dashboard.png                screenshot of the dashboard
+notes_sql.md                 my SQL practice and answers
+DECISIONS.md                 why I did things the way I did
+explore_api.py               my first look at the API
+look_at_data.py              quick look at sample data (pandas)
+look_at_data_plain.py        same, without pandas
+load_delhi.py                my first loader, Delhi only
 ```
 
 ## Progress
 
-- [x] explored the API
+- [x] explore the API
 - [x] database design and loading
 - [x] all 8 cities, safe to re-run, with retries and logging
-- [ ] data quality checks
-- [ ] SQL analysis and dashboard
-- [ ] small API and Docker
+- [x] data quality checks
+- [x] clean table and first analysis
+- [x] Power BI dashboard
+- [ ] small API (FastAPI) and Docker
+- [ ] run the pipeline automatically every day
