@@ -22,7 +22,7 @@ You can run it as many times as you want. It never creates duplicate rows.
 
 The air quality numbers come from a global model (CAMS) through Open-Meteo. They are estimates, not readings from real sensors, and the model is not very detailed outside Europe. So I only talk about city-level patterns, not specific streets or areas.
 
-The period is 3 Sep to 4 Dec 2026, so it covers autumn and the start of winter, not a full year.
+The numbers below come from 3 Sep to 4 Dec 2026 (about 2,200 hours per city), so they cover autumn and the start of winter, not a full year. The database keeps growing every time I run the pipeline, so newer runs may give slightly different numbers.
 
 Air quality and weather data by [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0).
 
@@ -55,7 +55,7 @@ Delhi is bad most of the time. Bengaluru and Hyderabad are clean most of the tim
 
 ## Problems I ran into
 
-**Half the weather was missing.** The weather API returned empty values for everything before 27 Sep (583 hours, the same in every city). I only noticed because a query showed `None` for temperature. I fixed it by adding a `--history` option that gets old weather from Open-Meteo's historical API instead.
+**A quarter of the weather was missing.** The weather API returned empty values for everything before 27 Sep (583 of about 2,200 hours, the same in every city). I only noticed because a query showed `None` for temperature. I fixed it by adding a `--history` option that gets old weather from Open-Meteo's historical API instead.
 
 **`us_aqi` didn't match PM2.5.** Hour by hour, they had almost no relation. It turns out the API calculates AQI from a 24-hour average of PM2.5, not the hourly value, so it moves very slowly. I confirmed this in the Open-Meteo docs.
 
@@ -91,6 +91,8 @@ python pipeline.py --past-days 92 --history   # first time: load 92 days
 python pipeline.py                            # after that: just the last 3 days
 python query.py "SELECT * FROM hourly LIMIT 5"
 ```
+
+After running the pipeline, open the dashboard and click **Refresh** in Power BI to load the new data.
 
 pandas is pinned to 2.2.3 because Windows blocked the newest version on my laptop. The pipeline itself only needs `requests` and Python's built-in `sqlite3`. Windows also blocks `pip.exe` on my laptop, so I use `python -m pip` instead.
 
