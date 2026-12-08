@@ -56,9 +56,21 @@ Why I did things the way I did. I keep adding to this as I go.
 
 **The city bar chart ignores the city picker.** Its whole point is to compare cities, so it always shows all 8. Everything else filters to the picked city.
 
+## The API
+
+**It reads my database, not the live API.** That way it's fast, it keeps working if Open-Meteo is down, and lots of requests don't turn into lots of Open-Meteo calls. The pipeline collects the data and the API only serves it.
+
+**Read-only connection.** The API opens the database with `mode=ro`, so it can never change or delete anything, even by mistake.
+
+**City names aren't case-sensitive.** `delhi`, `Delhi` and `DELHI` all work. An unknown city gives a proper 404 error instead of an empty answer.
+
+**Docker is for later.** Docker isn't installed on my laptop yet, so I haven't packaged the API in a container.
+
 ## Tools
 
 **pandas is pinned to 2.2.3.** Windows Application Control blocked pandas 3.1.2 on my laptop. The pipeline doesn't actually need pandas, only `requests` and `sqlite3`.
+
+**`python -m pip` instead of `pip`.** Windows blocked `pip.exe` on my laptop because it couldn't confirm who published it. Running pip through Python (`python -m pip install ...`) works fine. Same for uvicorn: I start it with `python -m uvicorn`.
 
 ## Still open
 

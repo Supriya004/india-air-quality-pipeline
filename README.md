@@ -61,6 +61,23 @@ Delhi is bad most of the time. Bengaluru and Hyderabad are clean most of the tim
 
 **Mumbai's AQI was stuck at exactly 300 for 34 hours.** This made no sense because its PM2.5 was low. I asked the API for each pollutant's AQI separately and found ozone was causing it. So I added ozone to the pipeline and reloaded everything.
 
+## The API
+
+I also made a small API with FastAPI. It reads from my local database, not from Open-Meteo, so it's fast, works offline and never uses up the free API's limits.
+
+```
+python -m uvicorn api:app --reload
+```
+
+Then open http://127.0.0.1:8000/docs to try it in the browser.
+
+| Address | What it gives you |
+|---|---|
+| `/cities` | all 8 cities, worst first |
+| `/cities/Delhi` | summary for one city |
+| `/cities/Delhi/hours` | how bad each hour of the day is |
+| `/cities/Delhi/worst-hours?limit=5` | the worst hours on record |
+
 ## Run it yourself
 
 I use Git Bash on Windows.
@@ -68,14 +85,14 @@ I use Git Bash on Windows.
 ```
 python -m venv venv
 source venv/Scripts/activate
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 
 python pipeline.py --past-days 92 --history   # first time: load 92 days
 python pipeline.py                            # after that: just the last 3 days
 python query.py "SELECT * FROM hourly LIMIT 5"
 ```
 
-pandas is pinned to 2.2.3 because Windows blocked the newest version on my laptop. The pipeline itself only needs `requests` and Python's built-in `sqlite3`.
+pandas is pinned to 2.2.3 because Windows blocked the newest version on my laptop. The pipeline itself only needs `requests` and Python's built-in `sqlite3`. Windows also blocks `pip.exe` on my laptop, so I use `python -m pip` instead.
 
 ## Files
 
@@ -84,6 +101,7 @@ pipeline.py                  downloads, loads and cleans everything
 schema.sql                   the raw database tables
 clean.sql                    builds the clean "hourly" table
 query.py                     run any SQL from the terminal
+api.py                       small read-only API (FastAPI)
 air_quality_dashboard.pbix   Power BI dashboard (reads hourly.csv)
 dashboard.png                screenshot of the dashboard
 notes_sql.md                 my SQL practice and answers
@@ -102,5 +120,6 @@ load_delhi.py                my first loader, Delhi only
 - [x] data quality checks
 - [x] clean table and first analysis
 - [x] Power BI dashboard
-- [ ] small API (FastAPI) and Docker
+- [x] small API (FastAPI)
+- [ ] Docker
 - [ ] run the pipeline automatically every day
